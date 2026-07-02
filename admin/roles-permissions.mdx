@@ -1,0 +1,152 @@
+---
+title: "User Roles and Access Control in Spartans Gym"
+sidebarTitle: "Roles & Permissions"
+description: "Learn how admin and recepcionista roles are defined, enforced via JWT middleware, and which API routes each role can access."
+---
+
+Spartans Gym uses a two-role authorization model to separate what staff members can do. Every request to the API must carry a valid JWT Bearer token, and the server verifies the caller's role before allowing access to any protected resource. Role checks happen at the middleware layer, meaning no route can be reached unless the correct role is present in the decoded token — frontend restrictions alone are never relied upon.
+
+## Roles
+
+There are exactly two roles in the system, defined as a Prisma enum:
+
+| Role | Description |
+|---|---|
+| `admin` | Full system access including user management, configuration, and financial data |
+| `recepcionista` | Day-to-day operations — managing clients, recording attendance, and processing transactions |
+
+New users default to `recepcionista` unless a different role is specified at creation time.
+
+## How Authentication Works
+
+Every protected route runs the `authenticate` middleware first. It reads the `Authorization` header, expects a `Bearer <token>` value, and verifies the JWT with the server secret. The decoded payload is then attached to the request object for downstream middleware and controllers to use.
+
+```typescript
+// auth.middleware.ts — token shape after decoding
+export interface TokenPayload {
+  id: number;
+  email: string;
+  role: string;
+}
+```
+
+If the header is missing or the token is invalid or expired, the server immediately returns `401 Unauthorized`.
+
+## Role Enforcement Middleware
+
+Two ready-made middleware exports handle the most common access patterns:
+
+```typescript
+// role.middleware.ts
+export const requireAdmin = requireRole('admin');
+export const requireAnyUser = requireRole('admin', 'recepcionista');
+```
+
+`requireAdmin` allows only users whose token carries `role: "admin"`. `requireAnyUser` allows either role. Any mismatch returns `403 Forbidden` with the body `{ "success": false, "error": "No tienes permiso para acceder a este recurso" }`.
+
+Routes apply these middlewares at the router level so every endpoint in that group is protected uniformly:
+
+```typescript
+// user.routes.ts — all user management routes require admin
+router.use(authenticate);
+router.use(requireAdmin);
+```
+
+## Permissions by Feature
+
+The table below shows which HTTP methods are permitted for each role across every major feature area.
+
+<Tabs>
+  <Tab title="Clients">
+
+| Operation | Method | Endpoint | Admin | Recepcionista |
+|---|---|---|---|---|
+| List / search clients | `GET` | `/api/clients` | ✅ | ✅ |
+| Create client | `POST` | `/api/clients` | ✅ | ✅ |
+| Record attendance | `POST` | `/api/clients/:id/attendance` | ✅ | ✅ |
+| Renew membership | `POST` | `/api/clients/:id/renew` | ✅ | ✅ |
+| Edit client | `PUT` | `/api/clients/:id` | ✅ | ❌ |
+| Delete client | `DELETE` | `/api/clients/:id` | ✅ | ❌ |
+
+  </Tab>
+  <Tab title="Plans">
+
+| Operation | Method | Endpoint | Admin | Recepcionista |
+|---|---|---|---|---|
+| List plans | `GET` | `/api/plans` | ✅ | ✅ |
+| Create plan | `POST` | `/api/plans` | ✅ | ❌ |
+| Edit plan | `PUT` | `/api/plans/:id` | ✅ | ❌ |
+| Delete plan | `DELETE` | `/api/plans/:id` | ✅ | ❌ |
+
+  </Tab>
+  <Tab title="Products">
+
+| Operation | Method | Endpoint | Admin | Recepcionista |
+|---|---|---|---|---|
+| List products | `GET` | `/api/products` | ✅ | ✅ |
+| Create product | `POST` | `/api/products` | ✅ | ❌ |
+| Edit product | `PUT` | `/api/products/:id` | ✅ | ❌ |
+| Delete product | `DELETE` | `/api/products/:id` | ✅ | ❌ |
+| Update stock | `PATCH` | `/api/products/:id/stock` | ✅ | ❌ |
+
+  </Tab>
+  <Tab title="Transactions & Dashboard">
+
+| Operation | Method | Endpoint | Admin | Recepcionista |
+|---|---|---|---|---|
+| List transactions | `GET` | `/api/transactions` | ✅ | ✅ |
+| Create transaction | `POST` | `/api/transactions` | ✅ | ✅ |
+| Dashboard stats | `GET` | `/api/dashboard` | ✅ | ✅ |
+
+<Note>
+  Both roles can access the dashboard, but the admin view includes financial totals and revenue summaries. Receptionists see operational metrics only.
+</Note>
+
+  </Tab>
+  <Tab title="Admin-Only">
+
+| Operation | Method | Endpoint | Admin | Recepcionista |
+|---|---|---|---|---|
+| List users | `GET` | `/api/users` | ✅ | ❌ |
+| Create user | `POST` | `/api/users` | ✅ | ❌ |
+| Change user role | `PATCH` | `/api/users/:id/role` | ✅ | ❌ |
+| Delete user | `DELETE` | `/api/users/:id` | ✅ | ❌ |
+| Get gym config | `GET` | `/api/config/gym` | ✅ | ❌ |
+| Update gym config | `PUT` | `/api/config/gym` | ✅ | ❌ |
+| Upload logo | `POST` | `/api/upload/logo` | ✅ | ❌ |
+
+  </Tab>
+</Tabs>
+
+## Frontend Enforcement
+
+The frontend reinforces server-side rules in two ways:
+
+<CardGroup cols={2}>
+  <Card title="PrivateRoute Guard" icon="shield-halved">
+    Admin-only pages such as `/config` are wrapped in a `PrivateRoute` component that checks the authenticated user's role. A receptionist navigating directly to that URL is redirected before the page renders.
+  </Card>
+  <Card title="Conditional UI Elements" icon="eye-slash">
+    Edit and delete buttons throughout the interface are conditionally rendered based on `user.role`. Receptionists see read-only views of plans, products, and client profiles without action controls.
+  </Card>
+</CardGroup>
+
+## Changing a User's Role
+
+An admin can promote or demote any other user by sending a `PATCH` request to the role endpoint:
+
+```http
+PATCH /api/users/:id/role
+Authorization: Bearer <admin-token>
+Content-Type: application/json
+
+{
+  "role": "admin"
+}
+```
+
+The only accepted values for `role` are `"admin"` and `"recepcionista"`. Any other value returns `400 Bad Request`.
+
+<Warning>
+  A user cannot change their own role or delete their own account. The frontend blocks both actions when the target user's email matches the currently authenticated session. Attempting to do so via the UI triggers a warning toast and the request is never sent.
+</Warning>

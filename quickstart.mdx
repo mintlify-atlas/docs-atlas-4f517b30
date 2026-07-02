@@ -1,47 +1,203 @@
 ---
-title: "Quickstart"
-description: "Begin with a guide on the fastest path to a successful outcome"
+title: "Get Spartans Gym Running Locally in Minutes"
+sidebarTitle: "Quickstart"
+description: "Clone the repo, configure environment variables, run migrations, seed the database, and open the app locally with the default admin account."
 ---
 
-Describe how someone begins using your product. What is the first thing they need to do? Are there any prerequisites?
+The fastest path to a working local environment is to run the backend directly with Node.js and start the frontend dev server with Vite. You will have the full application — including a seeded admin account and four default membership plans — running at `http://localhost:5173` in under ten minutes. If you prefer to containerise the backend, a Docker alternative is covered at the end of this page.
 
-A quickstart should take someone from zero to using your product. They'll get a quick win and a sense of what they can accomplish.
+<Warning>
+  Never commit `.env` files to version control. Both `backend/.env` and `frontend-spartans-gym/.env` contain secrets. They are already listed in `.gitignore` — do not remove those entries.
+</Warning>
 
 ## Prerequisites
 
-Before you begin, you must have:
+Before you begin, make sure the following are available on your machine:
 
-- Requirement one (for example, Node.js 18+, a free account, an API key)
-- Requirement two (for example, a compatible device, a compatible browser, a compatible operating system)
+| Requirement | Version | Notes |
+|---|---|---|
+| Node.js | 20 or higher | Used by both backend and frontend |
+| MySQL | 8 or higher | Must be running before you start the backend |
+| Docker Desktop | Optional | Only needed for the Docker backend alternative |
+| Cloudinary account | Optional | Only needed if you want to test image uploads locally |
 
-## Get started
+## Local Setup
 
 <Steps>
-  <Step title="Install">
-    Describe how to install your product or sign up.
+  <Step title="Clone the repository">
+    Clone the project and navigate into the monorepo root:
 
     ```bash
-    npm install your-package
+    git clone https://github.com/azahel79/Spartans-gym.git
+    cd Spartans-gym/spartans-gym
     ```
   </Step>
-  <Step title="Configure">
-    Describe any setup or configuration needed before first use.
+
+  <Step title="Configure the backend environment">
+    Copy the example file and fill in your local MySQL password:
 
     ```bash
-    your-cli init
+    cp backend/.env.example backend/.env
     ```
+
+    Open `backend/.env` and set the variables. A working local configuration looks like this:
+
+    ```env
+    PORT=3000
+    NODE_ENV=development
+    DATABASE_URL=mysql://root:TU_PASSWORD@localhost:3306/gym_database
+    JWT_SECRET=mi_clave_secreta_super_segura_para_jwt_2025
+    JWT_EXPIRES_IN=7d
+    FRONTEND_URL=http://localhost:5173
+    ALLOWED_ORIGINS=http://localhost:5173
+    CLOUDINARY_CLOUD_NAME=
+    CLOUDINARY_API_KEY=
+    CLOUDINARY_API_SECRET=
+    ```
+
+    <Note>
+      Replace `TU_PASSWORD` with your actual MySQL root (or user) password. Cloudinary variables can be left blank while developing locally — image uploads will simply be unavailable.
+    </Note>
   </Step>
-  <Step title="Run it">
-    Show the first thing a user does to see it working.
+
+  <Step title="Install backend dependencies and set up the database">
+    From the `spartans-gym/` root, run all backend setup commands in sequence:
 
     ```bash
-    your-cli start
+    cd backend
+    npm install
+    npm run prisma:generate
+    npm run prisma:migrate
+    npm run seed
     ```
+
+    - `prisma:generate` — builds the Prisma Client from your schema.
+    - `prisma:migrate` — creates the `gym_database` schema and applies all migrations.
+    - `seed` — creates the default admin user and four starter membership plans (Mensual, Trimestral, Semestral, Anual).
+
+    <Tip>
+      If the database does not exist yet, Prisma will create it automatically as long as the MySQL user in `DATABASE_URL` has `CREATE DATABASE` privileges.
+    </Tip>
+  </Step>
+
+  <Step title="Start the backend development server">
+    Still inside `backend/`, start the API with hot-reload via `nodemon`:
+
+    ```bash
+    npm run dev
+    ```
+
+    The server will be available at `http://localhost:3000`. Verify it is healthy:
+
+    ```bash
+    curl http://localhost:3000/api/health
+    ```
+
+    You should receive a JSON response with `"success": true`.
+  </Step>
+
+  <Step title="Configure the frontend environment">
+    Open a new terminal, navigate back to the monorepo root, then set up the frontend:
+
+    ```bash
+    cd frontend-spartans-gym
+    cp ../.env.example .env 2>/dev/null || true
+    ```
+
+    Create `frontend-spartans-gym/.env` with the following content:
+
+    ```env
+    VITE_API_URL=http://localhost:3000/api
+    ```
+
+    <Note>
+      If you are running the backend Docker container on port `3001`, change this to `VITE_API_URL=http://localhost:3001/api` instead.
+    </Note>
+  </Step>
+
+  <Step title="Install frontend dependencies and start Vite">
+    ```bash
+    npm install
+    npm run dev
+    ```
+
+    Vite will print a local URL — by default `http://localhost:5173`.
+  </Step>
+
+  <Step title="Log in with the seeded admin account">
+    Open `http://localhost:5173` in your browser. Log in using the credentials created by the seed script:
+
+    | Field | Value |
+    |---|---|
+    | Email | `admin@spartansgym.com` |
+    | Password | `ChangeMe123!` |
+
+    <Warning>
+      Change this password immediately after your first login — both locally and especially in production environments.
+    </Warning>
   </Step>
 </Steps>
 
-<Tip>
-  Give people a way to get help. This could be a link to a support page, a chat with a customer support agent, or a forum for your product.
+## Verify Everything Is Working
 
-  Example: Need help? Reach out to us at [support@yourcompany.com](mailto:support@yourcompany.com).
-</Tip>
+Once logged in, confirm the following baseline functionality:
+
+- The **Dashboard** loads and shows charts.
+- The **Clients** module is accessible.
+- The **Configuration → Plans** module lists the four seeded plans: Mensual, Trimestral, Semestral, and Anual.
+- `GET http://localhost:3000/api/health` returns `{ "success": true }`.
+
+## Docker Backend Alternative
+
+If you prefer to run the backend inside a container while keeping MySQL on your host machine, use the following commands from the `spartans-gym/` root:
+
+<Steps>
+  <Step title="Build the Docker image">
+    ```bash
+    docker build --no-cache -t spartans-backend ./backend
+    ```
+
+    The multi-stage `Dockerfile` produces a lean `node:20-alpine` image. It runs `npx prisma migrate deploy` automatically on container start before launching `npm start`.
+  </Step>
+
+  <Step title="Update DATABASE_URL for Docker networking">
+    When MySQL is running on your host and the backend is inside Docker, `localhost` inside the container points to the container itself — not your machine. Update `backend/.env`:
+
+    ```env
+    DATABASE_URL=mysql://root:TU_PASSWORD@host.docker.internal:3306/gym_database
+    ```
+  </Step>
+
+  <Step title="Run the container">
+    Map container port `3000` to host port `3001` (in case `3000` is already in use):
+
+    ```bash
+    docker run --rm --env-file ./backend/.env -p 3001:3000 spartans-backend
+    ```
+
+    Test the containerised backend:
+
+    ```bash
+    curl http://localhost:3001/api/health
+    ```
+  </Step>
+
+  <Step title="Point the frontend at port 3001">
+    Update `frontend-spartans-gym/.env` to match the container's exposed port:
+
+    ```env
+    VITE_API_URL=http://localhost:3001/api
+    ```
+
+    Restart the Vite dev server for the change to take effect.
+  </Step>
+</Steps>
+
+## Available URLs
+
+| Service | URL |
+|---|---|
+| Frontend (Vite) | `http://localhost:5173` |
+| Backend API (Node) | `http://localhost:3000/api/health` |
+| Backend API (Docker) | `http://localhost:3001/api/health` |
+| Prisma Studio | Run `npm run prisma:studio` inside `backend/` |

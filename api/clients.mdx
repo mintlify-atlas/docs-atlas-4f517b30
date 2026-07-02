@@ -1,0 +1,523 @@
+---
+title: "REST API Reference: Client Management Endpoints"
+sidebarTitle: "Clients"
+description: "Manage gym members — create, read, update, delete clients, register daily attendance, and renew memberships via the Spartans Gym REST API."
+---
+
+The Clients API is the core of Spartans Gym's member management. It covers the full member lifecycle: enrolling new clients with a plan and payment, querying and filtering the member roster, editing member details, recording daily gym check-ins, renewing expiring memberships, and removing former members. All endpoints require a valid Bearer token. Write operations are split by role — front-desk staff (`recepcionista`) can read and enroll; only `admin` users may edit or delete records.
+
+---
+
+## The Client Object
+
+Every successful response wraps a Client object (or an array of them) inside a `data` field alongside `"success": true`.
+
+<ResponseField name="id" type="string" required>
+  UUID. Unique identifier for the client record.
+</ResponseField>
+
+<ResponseField name="nombre" type="string" required>
+  First name of the client.
+</ResponseField>
+
+<ResponseField name="apellidos" type="string" required>
+  Last name(s) of the client.
+</ResponseField>
+
+<ResponseField name="genero" type="string" required>
+  Biological gender. One of `Masculino`, `Femenino`, or `Otro`.
+</ResponseField>
+
+<ResponseField name="telefono" type="string" required>
+  Phone number used as the primary contact identifier and search key.
+</ResponseField>
+
+<ResponseField name="plan" type="string" required>
+  Name of the active membership plan the client is enrolled in.
+</ResponseField>
+
+<ResponseField name="monto" type="number" required>
+  Amount paid (MXN) for the current membership period.
+</ResponseField>
+
+<ResponseField name="metodoPago" type="string" required>
+  Payment method used. One of `Efectivo`, `Tarjeta`, or `Transferencia`.
+</ResponseField>
+
+<ResponseField name="status" type="string" required>
+  Membership status. One of `ACTIVO`, `VENCIDO`, or `PENDIENTE`.
+</ResponseField>
+
+<ResponseField name="ultimaVisita" type="string">
+  Time of the client's last gym check-in, formatted as `HH:MM AM/PM` in the `America/Mexico_City` timezone. Defaults to `--:--` until the first attendance is recorded.
+</ResponseField>
+
+<ResponseField name="vencimiento" type="string" required>
+  ISO 8601 datetime string representing when the current membership expires.
+</ResponseField>
+
+<ResponseField name="fotoUrl" type="string | null">
+  URL of the client's profile photo, or `null` if none has been set.
+</ResponseField>
+
+<ResponseField name="attendanceDate" type="string | null">
+  ISO 8601 datetime of the most recent attendance record, or `null` if the client has never checked in.
+</ResponseField>
+
+<ResponseField name="createdAt" type="string" required>
+  ISO 8601 datetime when the client record was created.
+</ResponseField>
+
+<ResponseField name="updatedAt" type="string" required>
+  ISO 8601 datetime when the client record was last modified.
+</ResponseField>
+
+---
+
+## Endpoints
+
+### List Clients
+
+<Note>
+  Requires role `admin` or `recepcionista`.
+</Note>
+
+Returns all clients ordered by creation date descending. All query parameters are optional and can be combined.
+
+```
+GET /api/clients
+```
+
+**Query Parameters**
+
+<ParamField query="search" type="string">
+  Case-insensitive substring search across `nombre`, `apellidos`, and `telefono`.
+</ParamField>
+
+<ParamField query="status" type="string">
+  Filter by membership status. Accepted values: `ACTIVO`, `VENCIDO`, `PENDIENTE`.
+</ParamField>
+
+<ParamField query="plan" type="string">
+  Filter by exact plan name (e.g. `"Mensual"`, `"Trimestral"`).
+</ParamField>
+
+**Success Response — `200 OK`**
+
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": "a1b2c3d4-...",
+      "nombre": "Carlos",
+      "apellidos": "Ramírez López",
+      "genero": "Masculino",
+      "telefono": "5512345678",
+      "plan": "Mensual",
+      "monto": 499,
+      "metodoPago": "Efectivo",
+      "status": "ACTIVO",
+      "ultimaVisita": "09:32 AM",
+      "vencimiento": "2025-08-15T06:00:00.000Z",
+      "fotoUrl": null,
+      "attendanceDate": "2025-07-15T15:32:00.000Z",
+      "createdAt": "2025-07-01T14:00:00.000Z",
+      "updatedAt": "2025-07-15T15:32:00.000Z"
+    }
+  ]
+}
+```
+
+**Error Responses**
+
+| Status | Description |
+|--------|-------------|
+| `401`  | Missing or invalid Bearer token. |
+| `403`  | Authenticated user does not have the required role. |
+| `500`  | Internal server error. |
+
+---
+
+### Get Client by ID
+
+<Note>
+  Requires role `admin` or `recepcionista`.
+</Note>
+
+Retrieves a single client record by its UUID.
+
+```
+GET /api/clients/:id
+```
+
+**Path Parameters**
+
+<ParamField path="id" type="string" required>
+  The client's UUID.
+</ParamField>
+
+**Success Response — `200 OK`**
+
+Returns a single Client object wrapped in `data`.
+
+**Error Responses**
+
+| Status | Description |
+|--------|-------------|
+| `401`  | Missing or invalid Bearer token. |
+| `403`  | Insufficient role. |
+| `404`  | No client found with the given ID. |
+| `500`  | Internal server error. |
+
+---
+
+### Create Client
+
+<Note>
+  Requires role `admin` or `recepcionista`.
+</Note>
+
+Enrolls a new gym member. The `plan` value must match the `name` of an existing **active** plan. The system automatically calculates the `vencimiento` date from the plan's `period` field (defaulting to 1 month if the period cannot be parsed). The new client's `status` is set to `ACTIVO` immediately.
+
+```
+POST /api/clients
+```
+
+**Request Body**
+
+<ParamField body="nombre" type="string" required>
+  Client's first name.
+</ParamField>
+
+<ParamField body="apellidos" type="string" required>
+  Client's last name(s).
+</ParamField>
+
+<ParamField body="genero" type="string" required>
+  Gender identity. Must be one of `Masculino`, `Femenino`, or `Otro`.
+</ParamField>
+
+<ParamField body="telefono" type="string" required>
+  Phone number. Used as the primary search key; does not need to be unique.
+</ParamField>
+
+<ParamField body="plan" type="string" required>
+  Exact name of an active membership plan. Returns `400` if the plan does not exist or is inactive.
+</ParamField>
+
+<ParamField body="monto" type="number" required>
+  Amount paid for this enrollment (MXN).
+</ParamField>
+
+<ParamField body="metodoPago" type="string" required>
+  Payment method. One of `Efectivo`, `Tarjeta`, or `Transferencia`.
+</ParamField>
+
+<ParamField body="fotoUrl" type="string">
+  Optional URL to a profile photo.
+</ParamField>
+
+**Success Response — `201 Created`**
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "f7e6d5c4-...",
+    "nombre": "Ana",
+    "apellidos": "García Torres",
+    "genero": "Femenino",
+    "telefono": "5598765432",
+    "plan": "Mensual",
+    "monto": 499,
+    "metodoPago": "Tarjeta",
+    "status": "ACTIVO",
+    "ultimaVisita": "--:--",
+    "vencimiento": "2025-08-16T14:00:00.000Z",
+    "fotoUrl": null,
+    "attendanceDate": null,
+    "createdAt": "2025-07-16T14:00:00.000Z",
+    "updatedAt": "2025-07-16T14:00:00.000Z"
+  }
+}
+```
+
+**Error Responses**
+
+| Status | Description |
+|--------|-------------|
+| `400`  | Missing required fields, invalid `genero` value, or plan not found / inactive. |
+| `401`  | Missing or invalid Bearer token. |
+| `403`  | Insufficient role. |
+| `500`  | Internal server error. |
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST https://api.example.com/api/clients \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "nombre": "Ana",
+    "apellidos": "García Torres",
+    "genero": "Femenino",
+    "telefono": "5598765432",
+    "plan": "Mensual",
+    "monto": 499,
+    "metodoPago": "Tarjeta"
+  }'
+```
+
+```js JavaScript (fetch)
+const res = await fetch("https://api.example.com/api/clients", {
+  method: "POST",
+  headers: {
+    "Authorization": "Bearer <token>",
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    nombre: "Ana",
+    apellidos: "García Torres",
+    genero: "Femenino",
+    telefono: "5598765432",
+    plan: "Mensual",
+    monto: 499,
+    metodoPago: "Tarjeta",
+  }),
+});
+const json = await res.json();
+```
+
+</CodeGroup>
+
+---
+
+### Update Client
+
+<Warning>
+  Requires role `admin` only. Receptionists cannot update client records.
+</Warning>
+
+Partially updates an existing client. Supply only the fields you wish to change; omitted fields retain their current values.
+
+```
+PUT /api/clients/:id
+```
+
+**Path Parameters**
+
+<ParamField path="id" type="string" required>
+  UUID of the client to update.
+</ParamField>
+
+**Request Body** *(all fields optional)*
+
+<ParamField body="nombre" type="string">
+  Updated first name.
+</ParamField>
+
+<ParamField body="apellidos" type="string">
+  Updated last name(s).
+</ParamField>
+
+<ParamField body="genero" type="string">
+  Updated gender. One of `Masculino`, `Femenino`, `Otro`.
+</ParamField>
+
+<ParamField body="telefono" type="string">
+  Updated phone number.
+</ParamField>
+
+<ParamField body="plan" type="string">
+  Updated plan name. Does **not** recalculate `vencimiento`; use the `/renew` endpoint for a full renewal.
+</ParamField>
+
+<ParamField body="monto" type="number">
+  Updated amount.
+</ParamField>
+
+<ParamField body="metodoPago" type="string">
+  Updated payment method. One of `Efectivo`, `Tarjeta`, `Transferencia`.
+</ParamField>
+
+<ParamField body="fotoUrl" type="string | null">
+  Pass a URL to set a new photo, or explicitly pass `null` to clear it.
+</ParamField>
+
+**Success Response — `200 OK`**
+
+Returns the full updated Client object inside `data`.
+
+**Error Responses**
+
+| Status | Description |
+|--------|-------------|
+| `401`  | Missing or invalid Bearer token. |
+| `403`  | User is not an admin. |
+| `404`  | No client found with the given ID. |
+| `500`  | Internal server error. |
+
+---
+
+### Delete Client
+
+<Warning>
+  Requires role `admin` only. This is a **hard delete** — the client record and all associated attendance records (via `onDelete: Cascade`) are permanently removed.
+</Warning>
+
+Permanently deletes a client and all of their attendance history.
+
+```
+DELETE /api/clients/:id
+```
+
+**Path Parameters**
+
+<ParamField path="id" type="string" required>
+  UUID of the client to delete.
+</ParamField>
+
+**Success Response — `200 OK`**
+
+```json
+{
+  "success": true,
+  "message": "Cliente eliminado correctamente"
+}
+```
+
+**Error Responses**
+
+| Status | Description |
+|--------|-------------|
+| `401`  | Missing or invalid Bearer token. |
+| `403`  | User is not an admin. |
+| `404`  | No client found with the given ID. |
+| `500`  | Internal server error. |
+
+---
+
+### Register Attendance
+
+<Note>
+  Requires role `admin` or `recepcionista`. No request body is needed.
+</Note>
+
+Records a gym check-in for the specified client. Two guards run before the attendance is saved:
+
+1. **Membership expiry check** — compares `client.vencimiento` against today's date (time components are zeroed). Returns `403` if the membership has expired.
+2. **Duplicate attendance check** — queries for an existing `Attendance` record whose `fecha` falls within `[startOfToday, startOfTomorrow)`. Returns `400` if one already exists.
+
+On success, both the `ultimaVisita` (formatted as `HH:MM AM/PM`, `America/Mexico_City`) and `attendanceDate` fields on the Client are updated in the same database transaction as the new Attendance record.
+
+```
+POST /api/clients/:id/attendance
+```
+
+**Path Parameters**
+
+<ParamField path="id" type="string" required>
+  UUID of the client checking in.
+</ParamField>
+
+**Success Response — `200 OK`**
+
+```json
+{
+  "success": true,
+  "data": {
+    "ultimaVisita": "10:05 AM",
+    "attendanceDate": "2025-07-16T16:05:00.000Z",
+    "attendanceId": 482
+  }
+}
+```
+
+**Error Responses**
+
+| Status | Description |
+|--------|-------------|
+| `400`  | Client has already checked in today. |
+| `401`  | Missing or invalid Bearer token. |
+| `403`  | Client's membership has expired. |
+| `404`  | No client found with the given ID. |
+| `500`  | Internal server error. |
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST https://api.example.com/api/clients/a1b2c3d4-.../attendance \
+  -H "Authorization: Bearer <token>"
+```
+
+```js JavaScript (fetch)
+const res = await fetch(
+  "https://api.example.com/api/clients/a1b2c3d4-.../attendance",
+  {
+    method: "POST",
+    headers: { "Authorization": "Bearer <token>" },
+  }
+);
+const json = await res.json();
+```
+
+</CodeGroup>
+
+---
+
+### Renew Membership
+
+<Note>
+  Requires role `admin` or `recepcionista`.
+</Note>
+
+Renews a client's membership to a new (or the same) plan. The new expiry date is calculated from whichever is **later**: the client's current `vencimiento` (if it is still in the future) or today. This means a renewal applied before expiry stacks on top of the remaining time. The client's `status` is set back to `ACTIVO` upon renewal.
+
+```
+POST /api/clients/:id/renew
+```
+
+**Path Parameters**
+
+<ParamField path="id" type="string" required>
+  UUID of the client to renew.
+</ParamField>
+
+**Request Body**
+
+<ParamField body="newPlan" type="string" required>
+  Exact name of an active plan to assign. Returns `400` if the plan does not exist or is inactive.
+</ParamField>
+
+<ParamField body="amount" type="number" required>
+  Amount paid for the renewal (MXN).
+</ParamField>
+
+<ParamField body="paymentMethod" type="string" required>
+  Payment method. One of `Efectivo`, `Tarjeta`, or `Transferencia`.
+</ParamField>
+
+**Success Response — `200 OK`**
+
+```json
+{
+  "success": true,
+  "data": {
+    "plan": "Trimestral",
+    "monto": 1200,
+    "vencimiento": "2025-11-15T06:00:00.000Z",
+    "status": "ACTIVO"
+  }
+}
+```
+
+**Error Responses**
+
+| Status | Description |
+|--------|-------------|
+| `400`  | Plan not found or inactive. |
+| `401`  | Missing or invalid Bearer token. |
+| `403`  | Insufficient role. |
+| `404`  | No client found with the given ID. |
+| `500`  | Internal server error. |

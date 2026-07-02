@@ -1,0 +1,142 @@
+---
+title: "Configuring Gym Identity and Membership Plans"
+sidebarTitle: "Configuration"
+description: "Update your gym's name, contact details, and logo, manage membership plans, and review security settings from the admin Config page."
+---
+
+The Configuration page (`/config`) is the central control panel for your Spartans Gym installation. It is accessible to administrators only — receptionists are redirected away by the frontend route guard before the page loads. From here you can update your gym's public identity, manage the membership plans available to clients, administer staff user accounts, and review security options.
+
+<Note>
+  Spartans Gym is designed for single-gym deployments. Only one `GymConfig` record exists per installation. All reads and writes target that single row; if it does not yet exist, the API creates it automatically with default values on the first request.
+</Note>
+
+## Navigating the Config Tabs
+
+The Config page is organized into six tabs. Use the sidebar navigation on the left to switch between them.
+
+<CardGroup cols={2}>
+  <Card title="Detalles del Gimnasio" icon="store">
+    Edit your gym's name, email, phone number, address, and logo. Changes are persisted to the `GymConfig` table via `PUT /api/config/gym`.
+  </Card>
+  <Card title="Planes y Membresías" icon="id-card">
+    Create, edit, and soft-delete the membership plans available to clients. Each plan has a name, price, and billing period.
+  </Card>
+  <Card title="Roles y Permisos" icon="users-gear">
+    Manage staff user accounts and their access levels. You can create new users and toggle roles directly from this tab.
+  </Card>
+  <Card title="Seguridad" icon="lock">
+    Change your admin password and close all active sessions. Both actions are presented as UI controls in the current release.
+  </Card>
+  <Card title="Notificaciones" icon="bell">
+    Coming soon — notification and alert configuration will be available in a future update.
+  </Card>
+  <Card title="Pagos y Facturación" icon="receipt">
+    Coming soon — payment gateway integration and invoicing settings will be available in a future update.
+  </Card>
+</CardGroup>
+
+## Gym Identity Settings
+
+The **Detalles del Gimnasio** tab lets you update the information displayed throughout the application and on any client-facing output.
+
+### GymConfig Model
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `id` | `Int` | auto-increment | Primary key |
+| `name` | `String` | `SPARTAN'S GYM` | Gym's commercial name |
+| `email` | `String` | `contacto@spartansgym.com` | Contact email address |
+| `phone` | `String` | `+52 55 1234 5678` | Contact phone number |
+| `address` | `String` | `Avenida de los Deportes 123, CDMX` | Physical address |
+| `logo` | `String?` | `null` | Cloudinary URL for the gym logo |
+| `createdAt` | `DateTime` | `now()` | Record creation timestamp |
+| `updatedAt` | `DateTime` | auto | Last update timestamp |
+
+### Updating Gym Info
+
+Send a `PUT` request to `/api/config/gym` with any combination of the writable fields. Only the fields you include are updated — omitted fields keep their current values.
+
+```http
+PUT /api/config/gym
+Authorization: Bearer <admin-token>
+Content-Type: application/json
+
+{
+  "name": "Spartans Elite Gym",
+  "email": "hello@spartanselite.com",
+  "phone": "+52 55 9876 5432",
+  "address": "Calle Fuerza 456, Monterrey"
+}
+```
+
+A successful response returns `{ "success": true, "data": { ...updatedConfig } }`.
+
+## Logo Upload
+
+The logo uploader in the **Detalles del Gimnasio** tab sends the selected image file to Cloudinary and stores the resulting URL in `GymConfig.logo`.
+
+### Upload Endpoint
+
+```http
+POST /api/upload/logo
+Authorization: Bearer <admin-token>
+Content-Type: multipart/form-data
+
+logo=<image file>
+```
+
+The field name in the form data must be `logo`. The file must be an image (`image/*`) and must not exceed **5 MB**. Files that exceed the size limit or are not images are rejected client-side before the request is made.
+
+<Tip>
+  Logo uploads require a valid Cloudinary account. Make sure `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` are set in your server environment. If any of these variables are missing, the upload request will fail with a server error even though the file itself is valid.
+</Tip>
+
+### Upload Flow
+
+<Steps>
+  <Step title="Select an image">
+    Click **Subir logo** on the Detalles del Gimnasio tab and choose a JPG, PNG, or WEBP file under 5 MB. A local preview renders immediately.
+  </Step>
+  <Step title="Save changes">
+    Click **Guardar cambios**. The frontend first POSTs the file to `/api/upload/logo`, receives the Cloudinary URL in the response, then includes that URL in the subsequent `PUT /api/config/gym` request.
+  </Step>
+  <Step title="Logo stored">
+    The Cloudinary URL is saved to `GymConfig.logo` and the preview reflects the live URL going forward.
+  </Step>
+</Steps>
+
+To remove the logo entirely, click the **×** button overlaid on the preview. The frontend calls `PUT /api/config/gym` with `{ "logo": "" }`, clearing the stored URL.
+
+## Membership Plans
+
+The **Planes y Membresías** tab surfaces the Plan management interface.
+
+<Accordion title="Plan fields">
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `String` (UUID) | Unique plan identifier |
+| `name` | `String` | Unique plan name (e.g., "Plan Premium") |
+| `price` | `Decimal` | Price in MXN |
+| `period` | `String` | Billing period: `Mes`, `3 Meses`, `6 Meses`, or `Ano` |
+| `color` | `String` | UI accent color class (default: `bg-primary`) |
+| `isActive` | `Boolean` | Whether the plan appears in client-facing selectors |
+| `createdAt` | `DateTime` | Creation timestamp |
+| `updatedAt` | `DateTime` | Last modification timestamp |
+
+</Accordion>
+
+Click **Nuevo Plan** to open the plan creation modal. Fill in the name, price, and period, then click **Crear Plan**. To modify an existing plan, click **Editar** on its card. Deleting a plan performs a soft-delete — the `isActive` flag is set to `false` and existing client records that reference the plan are not modified.
+
+## Security Tab
+
+The **Seguridad** tab (admin only) presents two actions:
+
+| Action | Description |
+|---|---|
+| **Cambiar Contraseña** | Opens a form to update your admin account password |
+| **Cerrar todas las sesiones** | Terminates all active login sessions for your account |
+
+<Note>
+  Both security actions are currently UI-only controls in this release. Backend endpoints for password change and session invalidation are not yet exposed via the API.
+</Note>

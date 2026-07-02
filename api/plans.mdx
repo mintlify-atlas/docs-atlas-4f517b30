@@ -1,0 +1,335 @@
+---
+title: "REST API Reference: Membership Plan Endpoints"
+sidebarTitle: "Plans"
+description: "Create, retrieve, update, and soft-delete gym membership plans. Plans drive expiry calculations and are referenced by every client enrollment and renewal."
+---
+
+The Plans API manages the membership tiers offered by Spartans Gym. Each plan defines a name, price, billing period, and display color used by the front-end. Because plans are referenced by name when enrolling or renewing clients, they use a **soft-delete** strategy — deactivated plans remain in the database and on existing client records but are hidden from the active list. All endpoints require a valid Bearer token; only `admin` users may create, modify, or deactivate plans.
+
+---
+
+## The Plan Object
+
+<ResponseField name="id" type="string" required>
+  UUID. Unique identifier for the plan.
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Human-readable plan name (e.g. `"Mensual"`, `"Trimestral"`). Must be unique across all plans, including inactive ones.
+</ResponseField>
+
+<ResponseField name="price" type="number" required>
+  Price of the plan in MXN. Returned as a JavaScript `number` (the underlying database type is `Decimal(10,2)`).
+</ResponseField>
+
+<ResponseField name="period" type="string" required>
+  Billing period string. Common values: `"Mes"`, `"3 Meses"`, `"6 Meses"`, `"Año"`. The enrollment and renewal logic parses this value to determine how many months to add to the expiry date.
+</ResponseField>
+
+<ResponseField name="color" type="string" required>
+  Tailwind CSS class used by the front-end to colour-code this plan's badge (e.g. `"bg-primary"`).
+</ResponseField>
+
+<ResponseField name="isActive" type="boolean" required>
+  `true` for available plans; `false` for soft-deleted plans. The `GET /api/plans` list endpoint only returns plans where `isActive` is `true`.
+</ResponseField>
+
+<ResponseField name="createdAt" type="string" required>
+  ISO 8601 datetime when the plan was created.
+</ResponseField>
+
+<ResponseField name="updatedAt" type="string" required>
+  ISO 8601 datetime when the plan was last modified.
+</ResponseField>
+
+---
+
+## Endpoints
+
+### List Active Plans
+
+<Note>
+  Requires a valid Bearer token. Accessible to all roles (`admin` and `recepcionista`).
+</Note>
+
+Returns all plans where `isActive` is `true`, sorted by `price` ascending. Inactive (soft-deleted) plans are never included in this response.
+
+```
+GET /api/plans
+```
+
+**Success Response — `200 OK`**
+
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": "c1d2e3f4-...",
+      "name": "Mensual",
+      "price": 499,
+      "period": "Mes",
+      "color": "bg-primary",
+      "isActive": true,
+      "createdAt": "2025-01-01T00:00:00.000Z",
+      "updatedAt": "2025-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "d2e3f4g5-...",
+      "name": "Trimestral",
+      "price": 1200,
+      "period": "3 Meses",
+      "color": "bg-secondary",
+      "isActive": true,
+      "createdAt": "2025-01-01T00:00:00.000Z",
+      "updatedAt": "2025-01-01T00:00:00.000Z"
+    }
+  ]
+}
+```
+
+**Error Responses**
+
+| Status | Description |
+|--------|-------------|
+| `401`  | Missing or invalid Bearer token. |
+| `500`  | Internal server error. |
+
+---
+
+### Get Plan by ID
+
+<Note>
+  Requires a valid Bearer token. Accessible to all roles.
+</Note>
+
+Retrieves a single plan by its UUID. Returns both active and inactive plans.
+
+```
+GET /api/plans/:id
+```
+
+**Path Parameters**
+
+<ParamField path="id" type="string" required>
+  UUID of the plan to retrieve.
+</ParamField>
+
+**Success Response — `200 OK`**
+
+Returns a single Plan object wrapped in `data`.
+
+**Error Responses**
+
+| Status | Description |
+|--------|-------------|
+| `401`  | Missing or invalid Bearer token. |
+| `404`  | No plan found with the given ID. |
+| `500`  | Internal server error. |
+
+---
+
+### Create Plan
+
+<Warning>
+  Requires role `admin` only.
+</Warning>
+
+Creates a new active membership plan. The `name` must be unique — if a plan with that name already exists (active or inactive), the request is rejected with `400`.
+
+```
+POST /api/plans
+```
+
+**Request Body**
+
+<ParamField body="name" type="string" required>
+  Unique plan name. This value is stored directly on Client records when a member enrolls, so choose something descriptive (e.g. `"Semestral"`).
+</ParamField>
+
+<ParamField body="price" type="number" required>
+  Plan price in MXN.
+</ParamField>
+
+<ParamField body="period" type="string">
+  Billing period. Defaults to `"Mes"` if omitted. The enrollment logic understands numeric prefixes (`"3 Meses"`, `"6 Meses"`) and keywords (`"anual"`, `"trimestral"`, `"semestral"`).
+</ParamField>
+
+<ParamField body="color" type="string">
+  Tailwind CSS class for the plan badge. Defaults to `"bg-primary"` if omitted.
+</ParamField>
+
+**Success Response — `201 Created`**
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "e3f4g5h6-...",
+    "name": "Semestral",
+    "price": 2499,
+    "period": "6 Meses",
+    "color": "bg-accent",
+    "isActive": true,
+    "createdAt": "2025-07-16T14:00:00.000Z",
+    "updatedAt": "2025-07-16T14:00:00.000Z"
+  }
+}
+```
+
+**Error Responses**
+
+| Status | Description |
+|--------|-------------|
+| `400`  | `name` or `price` missing, or a plan with that name already exists. |
+| `401`  | Missing or invalid Bearer token. |
+| `403`  | User is not an admin. |
+| `500`  | Internal server error. |
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST https://api.example.com/api/plans \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Semestral",
+    "price": 2499,
+    "period": "6 Meses",
+    "color": "bg-accent"
+  }'
+```
+
+```js JavaScript (fetch)
+const res = await fetch("https://api.example.com/api/plans", {
+  method: "POST",
+  headers: {
+    "Authorization": "Bearer <token>",
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    name: "Semestral",
+    price: 2499,
+    period: "6 Meses",
+    color: "bg-accent",
+  }),
+});
+const json = await res.json();
+```
+
+</CodeGroup>
+
+---
+
+### Update Plan
+
+<Warning>
+  Requires role `admin` only.
+</Warning>
+
+Partially updates an existing plan. Supply only the fields you wish to change. If `name` is provided and differs from the current name, the server checks for a duplicate before saving.
+
+```
+PUT /api/plans/:id
+```
+
+**Path Parameters**
+
+<ParamField path="id" type="string" required>
+  UUID of the plan to update.
+</ParamField>
+
+**Request Body** *(all fields optional)*
+
+<ParamField body="name" type="string">
+  New unique plan name. Returns `400` if a different plan already uses this name.
+</ParamField>
+
+<ParamField body="price" type="number">
+  Updated price in MXN.
+</ParamField>
+
+<ParamField body="period" type="string">
+  Updated billing period string (e.g. `"3 Meses"`, `"Año"`).
+</ParamField>
+
+<ParamField body="color" type="string">
+  Updated Tailwind CSS class.
+</ParamField>
+
+<ParamField body="isActive" type="boolean">
+  Setting this to `false` effectively deactivates the plan (same result as `DELETE /api/plans/:id`). Setting it to `true` re-activates a previously deactivated plan.
+</ParamField>
+
+**Success Response — `200 OK`**
+
+Returns the full updated Plan object inside `data`.
+
+**Error Responses**
+
+| Status | Description |
+|--------|-------------|
+| `400`  | Another plan already uses the requested name. |
+| `401`  | Missing or invalid Bearer token. |
+| `403`  | User is not an admin. |
+| `404`  | No plan found with the given ID. |
+| `500`  | Internal server error. |
+
+---
+
+### Delete Plan
+
+<Warning>
+  Requires role `admin` only.
+</Warning>
+
+<Note>
+  This is a **soft delete**. The plan record is **not** physically removed from the database — its `isActive` flag is set to `false`. Existing client records that reference the plan by name are unaffected. The plan will no longer appear in `GET /api/plans` (which only returns `isActive: true` plans), and it will be rejected if passed as a `plan` value when enrolling or renewing a client. You can reverse a soft delete by calling `PUT /api/plans/:id` with `{ "isActive": true }`.
+</Note>
+
+Deactivates a membership plan by setting `isActive` to `false`.
+
+```
+DELETE /api/plans/:id
+```
+
+**Path Parameters**
+
+<ParamField path="id" type="string" required>
+  UUID of the plan to deactivate.
+</ParamField>
+
+**Success Response — `200 OK`**
+
+```json
+{
+  "success": true,
+  "message": "Plan eliminado correctamente"
+}
+```
+
+**Error Responses**
+
+| Status | Description |
+|--------|-------------|
+| `401`  | Missing or invalid Bearer token. |
+| `403`  | User is not an admin. |
+| `404`  | No plan found with the given ID. |
+| `500`  | Internal server error. |
+
+<CodeGroup>
+
+```bash cURL
+curl -X DELETE https://api.example.com/api/plans/e3f4g5h6-... \
+  -H "Authorization: Bearer <token>"
+```
+
+```js JavaScript (fetch)
+const res = await fetch("https://api.example.com/api/plans/e3f4g5h6-...", {
+  method: "DELETE",
+  headers: { "Authorization": "Bearer <token>" },
+});
+const json = await res.json();
+```
+
+</CodeGroup>

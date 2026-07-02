@@ -1,0 +1,153 @@
+---
+title: "Spartans Gym REST API Overview and Base URL"
+sidebarTitle: "Overview"
+description: "Explore the Spartans Gym REST API structure, base URL, route groups, response format, and standard error codes for every integration."
+---
+
+The Spartans Gym API is a JSON REST API built with Express, Prisma, and MySQL. Every feature of the gym management platform — from member check-ins to financial transactions — is accessible through a single, consistent API surface. All routes share the same `/api` prefix, the same JSON response envelope, and the same error contract, so once you understand the basics here you can navigate any endpoint group with confidence.
+
+## Base URL
+
+The API server defaults to port `3000`. Use the appropriate base URL depending on your environment:
+
+| Environment | Base URL |
+|-------------|----------|
+| Production  | `https://YOUR_BACKEND_DOMAIN/api` |
+| Local dev   | `http://localhost:3000/api` |
+
+<Note>
+  Replace `YOUR_BACKEND_DOMAIN` with the actual hostname where you deploy the backend. The `PORT` environment variable controls which port the server binds to (default `3000`).
+</Note>
+
+## Health Check
+
+Before integrating, confirm the API is reachable with the public health endpoint. No authentication is required.
+
+```bash
+GET /api/health
+```
+
+**Example response:**
+
+```json
+{
+  "success": true,
+  "message": "API funcionando correctamente",
+  "environment": "production",
+  "uptime": 3821.54,
+  "timestamp": "2024-11-15T10:23:45.123Z"
+}
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `success` | `boolean` | Always `true` for this endpoint |
+| `message` | `string` | Human-readable status message |
+| `environment` | `string` | Value of the `NODE_ENV` environment variable |
+| `uptime` | `number` | Process uptime in seconds since last restart |
+| `timestamp` | `string` | ISO 8601 timestamp of the response |
+
+## Route Groups
+
+Every resource in the platform is organized under a dedicated route prefix. The table below lists all available groups, their purpose, and the roles permitted to access them.
+
+| Prefix | Description | Required Role |
+|--------|-------------|---------------|
+| `/api/auth` | Login, current user, and logout | Public / Any authenticated |
+| `/api/clients` | Member registration and management | `admin`, `recepcionista` |
+| `/api/plans` | Membership plan catalogue | `admin`, `recepcionista` |
+| `/api/attendances` | Check-in and attendance records | `admin`, `recepcionista` |
+| `/api/products` | Product and supplement inventory | `admin`, `recepcionista` |
+| `/api/transactions` | Financial transactions and sales | `admin`, `recepcionista` |
+| `/api/dashboard` | Aggregated stats and analytics | `admin` |
+| `/api/users` | Staff user management | `admin` |
+| `/api/config` | Gym-level configuration settings | `admin` |
+| `/api/upload` | File and image upload (Cloudinary) | `admin`, `recepcionista` |
+
+<Note>
+  Route-level authorization is enforced by the `authenticate` middleware. Requests without a valid Bearer token on protected routes receive a `401 Unauthorized` response immediately.
+</Note>
+
+## Standard Response Format
+
+Every API response — success or error — follows the same JSON envelope shape. You can always branch on the `success` boolean before reading `data` or `error`.
+
+```json
+{
+  "success": true,
+  "data": { },
+  "message": "Optional human-readable message"
+}
+```
+
+```json
+{
+  "success": false,
+  "error": "Human-readable error description"
+}
+```
+
+<Expandable title="Response field reference">
+  | Field | Type | Present when |
+  |-------|------|--------------|
+  | `success` | `boolean` | Always |
+  | `data` | `object \| array` | Successful responses that return a payload |
+  | `message` | `string` | Successful responses with a status message (e.g. logout) |
+  | `error` | `string` | Error responses — describes what went wrong |
+</Expandable>
+
+## HTTP Status Codes
+
+The API uses a standard subset of HTTP status codes. Prisma-layer errors are translated to appropriate HTTP codes by the global error handler before they reach the client.
+
+| Code | Meaning | Common cause |
+|------|---------|--------------|
+| `200 OK` | Request succeeded | Normal successful response |
+| `400 Bad Request` | Invalid input | Missing required fields, duplicate unique value (Prisma `P2002`) |
+| `401 Unauthorized` | Missing or invalid token | No `Authorization` header, expired or malformed JWT |
+| `403 Forbidden` | Insufficient role | Authenticated but not permitted for this resource |
+| `404 Not Found` | Resource missing | Record not found (Prisma `P2025`) or unknown route |
+| `500 Internal Server Error` | Unexpected server error | Unhandled exception — check server logs |
+
+## Request Format
+
+Send all write requests (`POST`, `PUT`, `PATCH`) with a JSON body and the correct `Content-Type` header. The server enforces a **2 MB** limit on JSON payloads.
+
+```bash
+curl -X POST https://YOUR_BACKEND_DOMAIN/api/clients \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <token>" \
+  -d '{"name": "Jane Doe", "email": "jane@example.com"}'
+```
+
+For image and file uploads, use `multipart/form-data` against the `/api/upload` endpoints — do **not** send binary data as base64 in a JSON body.
+
+## CORS
+
+Cross-Origin Resource Sharing is controlled by the `ALLOWED_ORIGINS` environment variable. The server accepts a comma-separated list of origin URLs and strips trailing slashes before matching. Credentials (cookies, `Authorization` headers) are explicitly allowed.
+
+```bash
+# .env example — allow both local dev and production frontend
+ALLOWED_ORIGINS=http://localhost:5173,https://app.spartansgym.com
+```
+
+<Warning>
+  In production, `ALLOWED_ORIGINS` must be set explicitly. Leaving it unset falls back to `FRONTEND_URL`, which defaults to `http://localhost:5173` — this will block all production frontend requests.
+</Warning>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Authentication" icon="lock" href="/api/authentication">
+    Learn how to obtain a JWT token and authorize every subsequent request with the Bearer scheme.
+  </Card>
+  <Card title="Clients" icon="users" href="/api/clients">
+    Register members, search by name or plan, and manage membership status.
+  </Card>
+  <Card title="Plans" icon="id-card" href="/api/plans">
+    Create and update membership plans with pricing and duration.
+  </Card>
+  <Card title="Dashboard" icon="chart-bar" href="/api/dashboard">
+    Pull aggregated statistics and analytics for the gym management dashboard.
+  </Card>
+</CardGroup>

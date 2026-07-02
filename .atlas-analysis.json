@@ -1,0 +1,125 @@
+{
+  "projectType": "saas",
+  "projectName": "Spartans Gym",
+  "projectDescription": "A full-stack gym management SaaS system with client membership tracking, attendance registration, point-of-sale, inventory management, transaction history, and a role-based dashboard for admins and receptionists.",
+  "theme": "almond",
+  "primaryColor": "#D60000",
+  "lightColor": "#FF3B30",
+  "darkColor": "#991B1B",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Getting Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "deployment"
+            ]
+          },
+          {
+            "group": "Core Features",
+            "pages": [
+              "features/dashboard",
+              "features/reception",
+              "features/clients",
+              "features/memberships"
+            ]
+          },
+          {
+            "group": "Operations",
+            "pages": [
+              "features/point-of-sale",
+              "features/inventory",
+              "features/transactions"
+            ]
+          },
+          {
+            "group": "Administration",
+            "pages": [
+              "admin/roles-permissions",
+              "admin/configuration",
+              "admin/users"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": [
+              "api/overview",
+              "api/authentication"
+            ]
+          },
+          {
+            "group": "Endpoints",
+            "pages": [
+              "api/clients",
+              "api/plans",
+              "api/attendances",
+              "api/products",
+              "api/transactions",
+              "api/dashboard",
+              "api/users",
+              "api/config"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "JWT-based authentication with admin and receptionist roles",
+    "Client membership management with expiry tracking and auto-renewal",
+    "Real-time attendance registration with duplicate-check per day",
+    "Point-of-sale system with cart, stock management, and receipt printing",
+    "Inventory management with Cloudinary image upload and low-stock alerts",
+    "Transaction history with date-range filtering and CSV export",
+    "Role-differentiated dashboard with revenue stats (admin) and attendance charts",
+    "Gym configuration (name, logo, contact info) stored in database",
+    "Dynamic membership plans with configurable periods and pricing",
+    "Docker-ready backend with MySQL/Prisma and React/Vite/Tailwind frontend",
+    "Dark mode support and mobile-responsive design"
+  ],
+  "publicApiSurface": [
+    "POST /api/auth/login",
+    "GET  /api/auth/me",
+    "POST /api/auth/logout",
+    "GET  /api/clients",
+    "GET  /api/clients/:id",
+    "POST /api/clients",
+    "PUT  /api/clients/:id",
+    "DELETE /api/clients/:id",
+    "POST /api/clients/:id/attendance",
+    "POST /api/clients/:id/renew",
+    "GET  /api/plans",
+    "GET  /api/plans/:id",
+    "POST /api/plans",
+    "PUT  /api/plans/:id",
+    "DELETE /api/plans/:id",
+    "GET  /api/attendances",
+    "GET  /api/products",
+    "GET  /api/products/:id",
+    "POST /api/products",
+    "PUT  /api/products/:id",
+    "DELETE /api/products/:id",
+    "PATCH /api/products/:id/stock",
+    "GET  /api/transactions",
+    "GET  /api/transactions/history",
+    "POST /api/transactions",
+    "GET  /api/dashboard/stats",
+    "GET  /api/users",
+    "POST /api/users",
+    "PATCH /api/users/:id/role",
+    "DELETE /api/users/:id",
+    "GET  /api/config/gym",
+    "PUT  /api/config/gym",
+    "POST /api/upload/logo",
+    "GET  /api/health"
+  ]
+}

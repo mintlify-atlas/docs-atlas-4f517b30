@@ -1,0 +1,124 @@
+---
+title: "Selling Products and Processing Sales at the Counter"
+sidebarTitle: "Point of Sale"
+description: "Process product sales, manage your cart, choose a payment method, and print receipts directly from the Spartans Gym point-of-sale screen."
+---
+
+The Point of Sale screen lets any authenticated user — both admins and receptionists — ring up products without leaving the gym dashboard. It presents the full product catalog in a browsable grid, collects items into a live cart, accepts cash or card payment, and automatically prints a receipt as soon as the sale is confirmed. Stock levels are validated in real time so the register never oversells an item.
+
+## Product Catalog
+
+All active products are loaded when the screen opens and displayed as cards in a responsive grid. Each card shows the product image, name, category, price, and the remaining available units.
+
+### Category Filters
+
+A horizontal filter bar lets you narrow the catalog to a single category. Available filters:
+
+<CardGroup cols={3}>
+  <Card title="Todos" icon="grid-2">
+    Shows every product regardless of category.
+  </Card>
+  <Card title="Suplementos" icon="flask">
+    Protein powders, vitamins, and pre-workouts.
+  </Card>
+  <Card title="Bebidas" icon="cup-straw">
+    Bottled water, sports drinks, and shakes.
+  </Card>
+  <Card title="Merchandising" icon="shirt">
+    Branded apparel and gym wear.
+  </Card>
+  <Card title="Accesorios" icon="dumbbell">
+    Straps, gloves, and training accessories.
+  </Card>
+  <Card title="Snacks" icon="cookie">
+    Energy bars, nuts, and protein snacks.
+  </Card>
+</CardGroup>
+
+Selecting a filter immediately re-renders the grid. Selecting **Todos** removes any active filter.
+
+### Out-of-Stock Products
+
+Products with zero available units are shown with grayscale styling and a `cursor-not-allowed` pointer. Clicking them has no effect; a toast warning is shown instead. They remain visible in the catalog so staff can see the full product range.
+
+## Cart
+
+The cart panel sits on the right side of the screen (or below the catalog on mobile). It tracks everything that has been added in the current sale session.
+
+### Cart Actions
+
+| Action | How to trigger |
+|---|---|
+| Add item | Click any in-stock product card |
+| Increase quantity | Click the **+** button inside the cart row |
+| Decrease quantity | Click the **−** button; removing the last unit deletes the row |
+| Remove item entirely | Click the trash icon on the cart row |
+| Clear all items | Click the delete button next to the **Finalizar Venta** button |
+
+### Stock Validation
+
+The cart enforces stock limits client-side before the sale is submitted:
+
+- If a product is already out of stock when you click it, a warning toast appears and nothing is added.
+- If the quantity in the cart already equals the available stock, clicking **+** again shows a *"Stock insuficiente"* warning and the quantity is not incremented.
+
+<Warning>
+  Adding more units than available stock is blocked. The cart quantity for any item can never exceed the `stock` value returned by the catalog.
+</Warning>
+
+## Payment Methods
+
+The cart footer contains a two-button toggle for selecting how the customer is paying:
+
+- **Efectivo** — cash payment (default)
+- **Tarjeta** — card payment
+
+<Note>
+  **Transferencia** (bank transfer) is not available as a payment method in the Point of Sale. It is only accepted for membership plan payments. If you need to record a transfer for a product sale, use the Transactions module directly.
+</Note>
+
+## Completing a Sale
+
+<Steps>
+  <Step title="Select products">
+    Browse or filter the catalog and click each product card to add it to the cart. Adjust quantities using the **+** and **−** controls in the cart.
+  </Step>
+  <Step title="Choose payment method">
+    Select either **Efectivo** or **Tarjeta** in the cart footer toggle.
+  </Step>
+  <Step title="Finalize the sale">
+    Click **Finalizar Venta**. The button is disabled if the cart is empty or a sale is already being processed.
+  </Step>
+  <Step title="Sale is processed">
+    The frontend calls `processSale`, which sends a `POST /api/transactions` request with the following body:
+
+    ```json
+    {
+      "tipo": "PRODUCTO",
+      "metodo": "Efectivo",
+      "monto": 350.00,
+      "clienteId": null,
+      "productos": [
+        { "id": 4, "quantity": 2 },
+        { "id": 9, "quantity": 1 }
+      ]
+    }
+    ```
+
+    The backend iterates over the `productos` array, decrements each product's `stock` atomically via Prisma, and assembles the `concepto` string from the product names (e.g., `"Whey Protein (x2), Agua 600ml"`).
+  </Step>
+  <Step title="Receipt prints automatically">
+    On a successful response, `printSaleReceipt()` opens a new browser window pre-loaded with an HTML ticket and immediately triggers the browser's print dialog. The ticket lists each item with its quantity and subtotal, the payment method, and the total amount.
+  </Step>
+  <Step title="Cart resets">
+    After the receipt window opens, the cart is cleared and the product catalog is refreshed so stock counts reflect the sale.
+  </Step>
+</Steps>
+
+<Tip>
+  The receipt window is a standard browser print dialog. On most systems you can choose to print to a physical receipt printer or save to PDF. The ticket layout is optimized for 72 mm thermal paper.
+</Tip>
+
+## Error Handling
+
+If the server returns an error (for example, because a product went out of stock between page load and submission), a toast notification displays the error message from the API response. The cart is **not** cleared on error, so the cashier can correct the issue and retry.

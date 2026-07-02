@@ -1,0 +1,227 @@
+---
+title: "REST API Reference: Dashboard Statistics Endpoint"
+sidebarTitle: "Dashboard"
+description: "Fetch real-time KPIs, attendance charts, upcoming expirations, and recent activity for the Spartans Gym management dashboard."
+---
+
+The Dashboard API exposes a single aggregated statistics endpoint that powers the main management screen. It queries attendance records, client memberships, and transaction history in one call, then shapes the response based on the authenticated user's role. Admins receive full financial data; recepcionistas receive the same operational data but without revenue figures, keeping sensitive business metrics appropriately restricted.
+
+---
+
+## GET /api/dashboard/stats
+
+Returns aggregated gym statistics. The response shape varies by role — see the field reference and examples below.
+
+**Auth:** `Authorization: Bearer <token>` — any authenticated role
+
+### Success Response — 200
+
+All roles receive the base fields. Admin accounts additionally receive the three financial fields marked **admin only** below.
+
+<ResponseField name="totalMovimientos" type="number" required>
+  Total count of all transactions ever recorded in the system (not filtered by date).
+</ResponseField>
+
+<ResponseField name="ocupacionActual" type="number (0–100)" required>
+  Today's occupancy percentage: `(today's attendance count / active client count) × 100`, rounded to the nearest integer and capped at 100. Returns `0` when there are no active clients.
+</ResponseField>
+
+<ResponseField name="proximosVencimientos" type="array (max 5)" required>
+  Clients whose membership expires within the next 7 days, ordered by `vencimiento` ascending.
+  <Expandable title="proximosVencimientos item">
+    <ResponseField name="id" type="string (UUID)">Client ID.</ResponseField>
+    <ResponseField name="nombre" type="string">Client first name.</ResponseField>
+    <ResponseField name="apellidos" type="string">Client last name.</ResponseField>
+    <ResponseField name="dias" type="integer">Days remaining until expiration (ceiling-rounded).</ResponseField>
+    <ResponseField name="diasFaltantes" type="integer">Alias for `dias` — same value, included for frontend compatibility.</ResponseField>
+    <ResponseField name="plan" type="string">Membership plan name, e.g. `"Mensual"`.</ResponseField>
+    <ResponseField name="fotoUrl" type="string | null">Cloudinary URL of the client's profile photo, or `null`.</ResponseField>
+    <ResponseField name="status" type='"ACTIVO" | "VENCIDO" | "PENDIENTE"'>Client membership status.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="actividadReciente" type="array (max 5)" required>
+  The five most recent events across both transactions and attendance check-ins, merged and sorted by `createdAt` descending.
+  <Expandable title="actividadReciente item">
+    <ResponseField name="id" type="string">Prefixed ID — `"trx-{id}"` for transactions or `"att-{id}"` for attendances.</ResponseField>
+    <ResponseField name="usuario" type="string">Full name of the client or payer (`nombre + apellidos`).</ResponseField>
+    <ResponseField name="accion" type="string">Description — `concepto` for transactions; `"Registro de asistencia"` for check-ins.</ResponseField>
+    <ResponseField name="area" type="string">Payment method for transactions (e.g. `"Tarjeta"`); `"Recepcion"` for check-ins.</ResponseField>
+    <ResponseField name="hora" type="string">Stored `hora` string, e.g. `"10:30 AM"`.</ResponseField>
+    <ResponseField name="tipo" type='"check" | "pago"'>`"check"` for attendance records and membership transactions; `"pago"` for product sales.</ResponseField>
+    <ResponseField name="monto" type="number">Transaction amount in MXN; `0` for attendance check-ins.</ResponseField>
+    <ResponseField name="createdAt" type="ISO 8601 datetime">UTC timestamp used for sorting.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="afluenciaPorHora" type="array (7 items)" required>
+  Today's attendance counts bucketed into fixed two-hour slots. Always returns exactly 7 entries regardless of whether any attendance was recorded for a given hour.
+  <Expandable title="afluenciaPorHora item">
+    <ResponseField name="hora" type='"08:00" | "10:00" | "12:00" | "14:00" | "16:00" | "18:00" | "20:00"'>Hour bucket label.</ResponseField>
+    <ResponseField name="valor" type="integer">Number of attendances recorded in this hour slot today.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="afluenciaPorDia" type="array (7 items)" required>
+  Current ISO week (Monday → Sunday) with attendance and transaction counts per day. Days in the future still appear with `real: 0` and `proyectado: 0`.
+  <Expandable title="afluenciaPorDia item">
+    <ResponseField name="dia" type='"Lun" | "Mar" | "Mie" | "Jue" | "Vie" | "Sab" | "Dom"'>Abbreviated day label.</ResponseField>
+    <ResponseField name="real" type="integer">Attendance check-ins recorded on this day.</ResponseField>
+    <ResponseField name="proyectado" type="integer">Transactions recorded on this day (used as a projected-revenue proxy).</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="ingresosTotalesMes" type="number">
+  **Admin only.** Sum of all transaction `monto` values in the current calendar month (UTC boundaries).
+</ResponseField>
+
+<ResponseField name="metaMensual" type="number">
+  **Admin only.** Hardcoded monthly revenue target: `60000` MXN.
+</ResponseField>
+
+<ResponseField name="porcentajeMeta" type="number (0–100)">
+  **Admin only.** `(ingresosTotalesMes / metaMensual) × 100`, capped at 100.
+</ResponseField>
+
+### Error Responses
+
+| Status | Meaning |
+|--------|---------|
+| `401` | Missing or invalid Bearer token |
+| `500` | Internal server error |
+
+---
+
+### Example — Admin response
+
+<CodeGroup>
+
+```bash cURL
+curl -X GET https://api.spartansgym.com/api/dashboard/stats \
+  -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+```
+
+```json Admin (200 OK)
+{
+  "success": true,
+  "data": {
+    "totalMovimientos": 1340,
+    "ocupacionActual": 42,
+    "proximosVencimientos": [
+      {
+        "id": "a1b2c3d4-1234-5678-abcd-ef0123456789",
+        "nombre": "Luis",
+        "apellidos": "Ramírez",
+        "dias": 2,
+        "diasFaltantes": 2,
+        "plan": "Mensual",
+        "fotoUrl": "https://res.cloudinary.com/spartans/image/upload/v1/clients/luis.jpg",
+        "status": "ACTIVO"
+      }
+    ],
+    "actividadReciente": [
+      {
+        "id": "trx-101",
+        "usuario": "Ana Torres",
+        "accion": "Membresía Mensual",
+        "area": "Tarjeta",
+        "hora": "11:00 AM",
+        "tipo": "check",
+        "monto": 500,
+        "createdAt": "2024-06-15T17:00:00.000Z"
+      },
+      {
+        "id": "att-88",
+        "usuario": "Carlos Mendoza",
+        "accion": "Registro de asistencia",
+        "area": "Recepcion",
+        "hora": "10:45 AM",
+        "tipo": "check",
+        "monto": 0,
+        "createdAt": "2024-06-15T16:45:00.000Z"
+      }
+    ],
+    "afluenciaPorHora": [
+      { "hora": "08:00", "valor": 5 },
+      { "hora": "10:00", "valor": 12 },
+      { "hora": "12:00", "valor": 8 },
+      { "hora": "14:00", "valor": 3 },
+      { "hora": "16:00", "valor": 7 },
+      { "hora": "18:00", "valor": 14 },
+      { "hora": "20:00", "valor": 4 }
+    ],
+    "afluenciaPorDia": [
+      { "dia": "Lun", "real": 22, "proyectado": 18 },
+      { "dia": "Mar", "real": 19, "proyectado": 15 },
+      { "dia": "Mie", "real": 25, "proyectado": 21 },
+      { "dia": "Jue", "real": 17, "proyectado": 14 },
+      { "dia": "Vie", "real": 30, "proyectado": 26 },
+      { "dia": "Sab", "real": 28, "proyectado": 20 },
+      { "dia": "Dom", "real": 10, "proyectado": 8 }
+    ],
+    "ingresosTotalesMes": 38500,
+    "metaMensual": 60000,
+    "porcentajeMeta": 64.17
+  }
+}
+```
+
+</CodeGroup>
+
+### Example — Recepcionista response
+
+```json Recepcionista (200 OK)
+{
+  "success": true,
+  "data": {
+    "totalMovimientos": 1340,
+    "ocupacionActual": 42,
+    "proximosVencimientos": [
+      {
+        "id": "a1b2c3d4-1234-5678-abcd-ef0123456789",
+        "nombre": "Luis",
+        "apellidos": "Ramírez",
+        "dias": 2,
+        "diasFaltantes": 2,
+        "plan": "Mensual",
+        "fotoUrl": "https://res.cloudinary.com/spartans/image/upload/v1/clients/luis.jpg",
+        "status": "ACTIVO"
+      }
+    ],
+    "actividadReciente": [
+      {
+        "id": "trx-101",
+        "usuario": "Ana Torres",
+        "accion": "Membresía Mensual",
+        "area": "Tarjeta",
+        "hora": "11:00 AM",
+        "tipo": "check",
+        "monto": 500,
+        "createdAt": "2024-06-15T17:00:00.000Z"
+      }
+    ],
+    "afluenciaPorHora": [
+      { "hora": "08:00", "valor": 5 },
+      { "hora": "10:00", "valor": 12 },
+      { "hora": "12:00", "valor": 8 },
+      { "hora": "14:00", "valor": 3 },
+      { "hora": "16:00", "valor": 7 },
+      { "hora": "18:00", "valor": 14 },
+      { "hora": "20:00", "valor": 4 }
+    ],
+    "afluenciaPorDia": [
+      { "dia": "Lun", "real": 22, "proyectado": 18 },
+      { "dia": "Mar", "real": 19, "proyectado": 15 },
+      { "dia": "Mie", "real": 25, "proyectado": 21 },
+      { "dia": "Jue", "real": 17, "proyectado": 14 },
+      { "dia": "Vie", "real": 30, "proyectado": 26 },
+      { "dia": "Sab", "real": 28, "proyectado": 20 },
+      { "dia": "Dom", "real": 10, "proyectado": 8 }
+    ]
+  }
+}
+```
+
+<Note>
+  The `ingresosTotalesMes`, `metaMensual`, and `porcentajeMeta` fields are **silently omitted** from the recepcionista response — they are not set to `null` or `0`. Client code should treat their absence as an access-controlled omission and guard accordingly (e.g. `data.ingresosTotalesMes ?? null`).
+</Note>
